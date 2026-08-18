@@ -14,6 +14,7 @@ func insertUserForSearchTest(t *testing.T, username string, quota int, remark ..
 	}
 	require.NoError(t, DB.Create(&User{
 		Username:    username,
+		AffCode:     "search-" + username,
 		DisplayName: username,
 		Password:    "password123",
 		Group:       "default",

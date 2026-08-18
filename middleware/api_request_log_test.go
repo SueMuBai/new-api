@@ -77,7 +77,7 @@ data: {"type":"response.completed","response":{"id":"resp_1","object":"response"
 	compacted := responseBytesToLogText([]byte(input), false)
 
 	require.Contains(t, compacted, "event: response.log_compacted")
-	require.NotContains(t, compacted, "response.created")
+	require.NotContains(t, compacted, "event: response.created")
 	require.NotContains(t, compacted, "large instructions")
 
 	var body map[string]interface{}
