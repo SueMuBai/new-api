@@ -57,7 +57,7 @@ export const userSchema = z.object({
   created_at: z.number().optional(),
   updated_at: z.number().optional(),
   last_login_at: z.number().optional(),
-  api_request_log_enabled: z.boolean().optional().default(false),
+  api_request_log_enabled: z.boolean().optional(),
   DeletedAt: z.any().nullable().optional(),
   remark: z.string().optional(),
   admin_permissions: z

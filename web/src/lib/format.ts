@@ -39,6 +39,22 @@ export function formatNumber(
   )
 }
 
+const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB']
+
+/** A byte count in decimal units, for example 1.2 MB. */
+export function formatBytes(
+  bytes: number,
+  locales?: Intl.LocalesArgument
+): string {
+  let value = bytes
+  let unit = 0
+  while (Math.abs(value) >= 1000 && unit < BYTE_UNITS.length - 1) {
+    value /= 1000
+    unit += 1
+  }
+  return `${Intl.NumberFormat(locales, { maximumFractionDigits: 1 }).format(value)} ${BYTE_UNITS[unit]}`
+}
+
 export function formatCompactNumber(
   value: number | null | undefined,
   locales?: Intl.LocalesArgument
@@ -247,37 +263,18 @@ export function formatLogQuota(quota: number): string {
  */
 export function formatTokens(tokens: number): string {
   if (!Number.isFinite(tokens) || tokens <= 0) return '-'
-  if (tokens >= 1_000_000_000)
+  if (tokens >= 1_000_000_000) {
     return `${(tokens / 1_000_000_000).toFixed(
       tokens >= 10_000_000_000 ? 1 : 2
     )}B`
-  if (tokens >= 1_000_000)
-    return `${(tokens / 1_000_000).toFixed(tokens >= 10_000_000 ? 1 : 2)}M`
-  if (tokens >= 1_000)
-    return `${(tokens / 1_000).toFixed(tokens >= 10_000 ? 0 : 1)}K`
-  return tokens.toLocaleString()
-}
-
-/**
- * Format byte size with binary units.
- */
-export function formatBytes(
-  bytes: number | null | undefined,
-  decimals = 1
-): string {
-  if (bytes == null || Number.isNaN(bytes) || bytes < 0) return '-'
-  if (bytes < 1024) return `${bytes} B`
-
-  const units = ['KB', 'MB', 'GB', 'TB']
-  let value = bytes / 1024
-  let unitIndex = 0
-
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024
-    unitIndex++
   }
-
-  return `${value.toFixed(value >= 10 ? 0 : decimals)} ${units[unitIndex]}`
+  if (tokens >= 1_000_000) {
+    return `${(tokens / 1_000_000).toFixed(tokens >= 10_000_000 ? 1 : 2)}M`
+  }
+  if (tokens >= 1_000) {
+    return `${(tokens / 1_000).toFixed(tokens >= 10_000 ? 0 : 1)}K`
+  }
+  return tokens.toLocaleString()
 }
 
 /**

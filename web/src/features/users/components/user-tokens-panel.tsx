@@ -29,7 +29,7 @@ import {
   WalletCards,
 } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useForm, type SubmitErrorHandler } from 'react-hook-form'
+import { useWatch, useForm, type SubmitErrorHandler } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -254,8 +254,11 @@ function UserTokenEditDialog(props: {
   const { meta: currencyMeta } = getCurrencyDisplay()
   const currencyLabel = getCurrencyLabel()
   const tokensOnly = currencyMeta.kind === 'tokens'
-  const unlimitedQuota = form.watch('unlimited_quota')
-  const selectedGroup = form.watch('group')
+  const unlimitedQuota = useWatch({
+    control: form.control,
+    name: 'unlimited_quota',
+  })
+  const selectedGroup = useWatch({ control: form.control, name: 'group' })
 
   useEffect(() => {
     if (props.open && props.token) {
@@ -280,7 +283,7 @@ function UserTokenEditDialog(props: {
       } else {
         toast.error(result.message || t(ERROR_MESSAGES.UPDATE_FAILED))
       }
-    } catch (_error) {
+    } catch {
       toast.error(t(ERROR_MESSAGES.UNEXPECTED))
     } finally {
       setIsSubmitting(false)
@@ -293,7 +296,7 @@ function UserTokenEditDialog(props: {
 
   const handleSetExpiry = (months: number, days: number, hours: number) => {
     if (months === 0 && days === 0 && hours === 0) {
-      form.setValue('expired_time', undefined)
+      form.setValue('expired_time', null)
       return
     }
 
@@ -399,8 +402,8 @@ function UserTokenEditDialog(props: {
                     <div className='grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center'>
                       <FormControl>
                         <DateTimePicker
-                          value={field.value}
-                          onChange={field.onChange}
+                          value={field.value ?? undefined}
+                          onChange={(value) => field.onChange(value ?? null)}
                           placeholder={t('Never expires')}
                           className='min-w-0 [&_input[type=time]]:w-24 sm:[&_input[type=time]]:w-32'
                         />
@@ -478,7 +481,9 @@ function UserTokenEditDialog(props: {
                                 })
                           }
                           onChange={(e) =>
-                            field.onChange(parseFloat(e.target.value) || 0)
+                            field.onChange(
+                              Number.parseFloat(e.target.value) || 0
+                            )
                           }
                         />
                       </FormControl>
@@ -679,7 +684,7 @@ export function UserTokensPanel({ userId }: { userId: number }) {
       } else {
         toast.error(result.message || t(ERROR_MESSAGES.DELETE_FAILED))
       }
-    } catch (_error) {
+    } catch {
       toast.error(t(ERROR_MESSAGES.UNEXPECTED))
     } finally {
       setIsDeleting(false)
@@ -706,21 +711,23 @@ export function UserTokensPanel({ userId }: { userId: number }) {
         />
       </div>
 
-      {tokensQuery.isLoading ? (
+      {tokensQuery.isLoading && (
         <div className='space-y-2'>
-          {Array.from({ length: 2 }).map((_, index) => (
-            <div key={index} className='rounded-md border p-3'>
+          {['first', 'second'].map((slot) => (
+            <div key={slot} className='rounded-md border p-3'>
               <Skeleton className='h-4 w-40' />
               <Skeleton className='mt-2 h-3 w-56' />
               <Skeleton className='mt-4 h-8 w-full' />
             </div>
           ))}
         </div>
-      ) : tokens.length === 0 ? (
+      )}
+      {!tokensQuery.isLoading && tokens.length === 0 && (
         <div className='text-muted-foreground rounded-md border border-dashed p-4 text-sm'>
           {t('No API keys created by this user.')}
         </div>
-      ) : (
+      )}
+      {!tokensQuery.isLoading && tokens.length > 0 && (
         <div className='space-y-2'>
           {tokens.map((token) => (
             <UserTokenCard

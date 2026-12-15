@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -17,7 +18,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Ban, KeyRound, Loader2, Power, PowerOff, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -27,6 +28,10 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import {
+  SecureVerificationDialog,
+  useSecureVerification,
+} from '@/features/auth/secure-verification'
+import {
   batchManageUsers,
   deleteUserApiKey,
   manageUser,
@@ -35,10 +40,10 @@ import {
 import { USER_STATUS } from '@/features/users/constants'
 import { formatQuota, formatCompactNumber } from '@/lib/format'
 import { ROLE } from '@/lib/roles'
+import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { getUserInfo } from '../../api'
-import type { UserInfo } from '../../types'
 import type { SelectedUserToken } from '../usage-logs-provider'
 
 interface UserInfoDialogProps {
@@ -51,83 +56,69 @@ interface UserInfoDialogProps {
 type PendingAction = 'delete-current-token' | 'delete-all-tokens'
 type UserStatusAction = 'enable' | 'disable' | 'suspend'
 
+function InfoItem({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div className='space-y-1.5'>
+      <Label className='text-muted-foreground text-xs'>{label}</Label>
+      <div className='text-sm font-semibold'>{value}</div>
+    </div>
+  )
+}
+
 export function UserInfoDialog({
   userId,
   currentToken,
   open,
   onOpenChange,
 }: UserInfoDialogProps) {
+  const verification = useSecureVerification()
+  const { requestVerification } = verification
   const { t } = useTranslation()
   const currentUserRole =
     useAuthStore((state) => state.auth.user?.role) ?? ROLE.GUEST
-  const [userInfo, setUserInfo] = useState<UserInfo | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
+  const {
+    data: userInfo,
+    isLoading,
+    refetch: refreshUserInfo,
+  } = useQuery({
+    queryKey: ['usage-log-user', userId],
+    enabled: open && !!userId,
+    gcTime: 0,
+    queryFn: async () => {
+      if (!userId) return null
+      return requireServerSuccess(await getUserInfo(userId)).data ?? null
+    },
+  })
   const [loadingAction, setLoadingAction] = useState<string | null>(null)
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
-
-  const fetchUserInfo = useCallback(
-    async (id: number) => {
-      setIsLoading(true)
-      try {
-        const result = await getUserInfo(id)
-        if (result.success) {
-          setUserInfo(result.data || null)
-        } else {
-          toast.error(result.message || t('Failed to fetch user information'))
-        }
-      } catch (error) {
-        // eslint-disable-next-line no-console
-        console.error('Failed to fetch user info:', error)
-        toast.error(t('Failed to fetch user information'))
-      } finally {
-        setIsLoading(false)
-      }
-    },
-    [t]
-  )
-
-  useEffect(() => {
-    if (open && userId) {
-      fetchUserInfo(userId)
-    }
-  }, [open, userId, fetchUserInfo])
-
-  const InfoItem = ({
-    label,
-    value,
-  }: {
-    label: string
-    value: string | number
-  }) => (
-    <div className='space-y-1.5'>
-      <Label className='text-muted-foreground text-xs'>{label}</Label>
-      <div className='text-sm font-semibold'>{value}</div>
-    </div>
-  )
-
-  const refreshUserInfo = useCallback(async () => {
-    if (!userId) return
-    await fetchUserInfo(userId)
-  }, [fetchUserInfo, userId])
 
   const handleUserAction = async (action: UserStatusAction) => {
     if (!userInfo) return
     setLoadingAction(action)
     try {
-      const result = await manageUser(userInfo.id, action)
+      const proof = await requestVerification({
+        scope: 'admin.user.manage',
+        context: { user_id: userInfo.id, action },
+        title: t('User Information'),
+        description: t(
+          'Confirm your identity before changing the account {{username}}.',
+          { username: userInfo.username }
+        ),
+      })
+      if (!proof) return
+      const result = await manageUser(userInfo.id, action, proof.proof_token)
       if (result.success) {
-        const messageKey =
-          action === 'enable'
-            ? 'User enabled successfully'
-            : action === 'disable'
-              ? 'User disabled successfully'
-              : 'User suspended successfully'
+        const messageKey = {
+          enable: 'User enabled successfully',
+          disable: 'User disabled successfully',
+          suspend: 'User suspended successfully',
+        }[action]
         toast.success(t(messageKey))
         await refreshUserInfo()
       } else {
         toast.error(result.message || t('Failed to update user status'))
       }
-    } catch (_error) {
+    } catch {
       toast.error(t('Failed to update user status'))
     } finally {
       setLoadingAction(null)
@@ -140,18 +131,14 @@ export function UserInfoDialog({
     try {
       const result = await updateUserApiRequestLog(userInfo.id, checked)
       if (result.success) {
-        setUserInfo((previous) =>
-          previous
-            ? { ...previous, api_request_log_enabled: checked }
-            : previous
-        )
+        await refreshUserInfo()
         toast.success(
           checked ? t('API logging enabled') : t('API logging disabled')
         )
       } else {
         toast.error(result.message || t('Failed to update API logging'))
       }
-    } catch (_error) {
+    } catch {
       toast.error(t('Failed to update API logging'))
     } finally {
       setLoadingAction(null)
@@ -175,10 +162,20 @@ export function UserInfoDialog({
         }
         toast.success(t('Current token deleted'))
       } else {
-        const result = await batchManageUsers({
-          ids: [userInfo.id],
-          action: 'delete_tokens',
+        const proof = await requestVerification({
+          scope: 'admin.user.manage',
+          context: { user_ids: [userInfo.id], action: 'delete_tokens' },
+          title: t('Delete all tokens'),
+          description: t(
+            'Confirm your identity before changing the account {{username}}.',
+            { username: userInfo.username }
+          ),
         })
+        if (!proof) return
+        const result = await batchManageUsers(
+          { ids: [userInfo.id], action: 'delete_tokens' },
+          proof.proof_token
+        )
         if (!result.success || (result.data?.failed_count ?? 0) > 0) {
           toast.error(result.message || t('Failed to delete tokens'))
           return
@@ -187,7 +184,7 @@ export function UserInfoDialog({
       }
       setPendingAction(null)
       await refreshUserInfo()
-    } catch (_error) {
+    } catch {
       toast.error(
         pendingAction === 'delete-current-token'
           ? t('Failed to delete current token')
@@ -207,24 +204,19 @@ export function UserInfoDialog({
           ),
           confirmText: t('Delete current token'),
         }
-      : pendingAction === 'delete-all-tokens'
-        ? {
-            title: t('Delete all tokens'),
-            desc: t(
-              "All existing tokens for this user will stop working immediately. The user's dashboard access remains available. Continue?"
-            ),
-            confirmText: t('Delete all tokens'),
-          }
-        : {
-            title: '',
-            desc: '',
-            confirmText: '',
-          }
+      : {
+          title: t('Delete all tokens'),
+          desc: t(
+            "All existing tokens for this user will stop working immediately. The user's dashboard access remains available. Continue?"
+          ),
+          confirmText: t('Delete all tokens'),
+        }
 
   return (
     <>
+      <SecureVerificationDialog {...verification.dialogProps} />
       <Dialog
-        open={open}
+        open={open && !verification.isActive}
         onOpenChange={onOpenChange}
         title={t('User Information')}
         description={t(
@@ -234,11 +226,12 @@ export function UserInfoDialog({
         contentHeight='auto'
         bodyClassName='space-y-4'
       >
-        {isLoading ? (
+        {isLoading && (
           <div className='flex items-center justify-center py-8'>
             <Loader2 className='text-muted-foreground size-6 animate-spin' />
           </div>
-        ) : userInfo ? (
+        )}
+        {!isLoading && userInfo && (
           <div className='flex flex-col gap-4 py-4'>
             <div className='grid grid-cols-2 gap-4'>
               <InfoItem label={t('Username')} value={userInfo.username} />
@@ -400,7 +393,8 @@ export function UserInfoDialog({
               </div>
             )}
           </div>
-        ) : (
+        )}
+        {!isLoading && !userInfo && (
           <div className='text-muted-foreground py-8 text-center text-sm'>
             {t('No user information available')}
           </div>
@@ -408,7 +402,7 @@ export function UserInfoDialog({
       </Dialog>
 
       <ConfirmDialog
-        open={pendingAction != null}
+        open={pendingAction != null && !verification.isActive}
         onOpenChange={(nextOpen) => !nextOpen && setPendingAction(null)}
         title={confirmDialogContent.title}
         desc={confirmDialogContent.desc}

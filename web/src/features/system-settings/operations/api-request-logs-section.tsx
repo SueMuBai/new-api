@@ -323,6 +323,7 @@ function ApiRequestLogDetailDialog(props: {
 }
 
 export function ApiRequestLogsSection(props: ApiRequestLogsSectionProps) {
+  'use no memo' // TanStack Table returns mutable row models.
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
   const settingsForm = useForm<ApiRequestLogSettingsValues>({
@@ -566,6 +567,8 @@ export function ApiRequestLogsSection(props: ApiRequestLogsSectionProps) {
   )
 
   const logs = data?.items ?? EMPTY_LOGS
+  // This component opts out of React Compiler memoization for TanStack Table.
+  // oxlint-disable-next-line react/incompatible-library
   const table = useReactTable({
     data: logs,
     columns,

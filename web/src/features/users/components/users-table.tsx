@@ -26,7 +26,6 @@ import type {
 import { Check, Shuffle, X } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
 
 import {
   DISABLED_ROW_DESKTOP,
@@ -38,6 +37,10 @@ import { Button } from '@/components/ui/button'
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 import { parseQuotaFromDollars } from '@/lib/format'
+import {
+  createServerError,
+  requireServerSuccess,
+} from '@/lib/server-error-message'
 
 import { getGroups, getUsers, searchUsers } from '../api'
 import {
@@ -82,8 +85,8 @@ const EMPTY_USERS: User[] = []
 
 export function UsersTable() {
   const { t } = useTranslation()
-  const columns = useUsersColumns()
   const { refreshTrigger, triggerRefresh } = useUsers()
+  const columns = useUsersColumns(triggerRefresh)
   const isMobile = useMediaQuery('(max-width: 640px)')
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
   const [sorting, setSorting] = useState<SortingState>([])
@@ -106,14 +109,7 @@ export function UsersTable() {
     columnFilters: [
       { columnId: 'status', searchKey: 'status', type: 'array' },
       { columnId: 'role', searchKey: 'role', type: 'array' },
-      {
-        columnId: 'group',
-        searchKey: 'group',
-        type: 'array',
-        serialize: (value) => (Array.isArray(value) ? value[0] : undefined),
-        deserialize: (value) =>
-          typeof value === 'string' && value.trim() !== '' ? [value] : [],
-      },
+      { columnId: 'group', searchKey: 'group', type: 'array' },
     ],
   })
   const statusFilter =
@@ -157,7 +153,7 @@ export function UsersTable() {
 
   const { data: groupsData } = useQuery({
     queryKey: ['groups'],
-    queryFn: getGroups,
+    queryFn: async () => requireServerSuccess(await getGroups()),
     staleTime: 5 * 60 * 1000,
   })
   const groups = groupsData?.data || []
@@ -284,11 +280,10 @@ export function UsersTable() {
         : await getUsers(params)
 
       if (!result.success) {
-        toast.error(
-          result.message ||
-            (shouldSearch ? searchUsersErrorMessage : loadUsersErrorMessage)
+        throw createServerError(
+          result,
+          shouldSearch ? searchUsersErrorMessage : loadUsersErrorMessage
         )
-        return { items: [], total: 0 }
       }
 
       return {
@@ -439,12 +434,13 @@ export function UsersTable() {
           },
           {
             columnId: 'group',
-            title: t('Group'),
+            title: t('User Group'),
             options: groups.map((group) => ({
               label: group,
               value: group,
             })),
             singleSelect: true,
+            translateOptionLabels: false,
           },
         ],
         expandable: (
@@ -458,13 +454,10 @@ export function UsersTable() {
         onReset: resetAdvancedFilters,
         leftActions: selectionActions,
       }}
-      getRowClassName={(row, { isMobile }) =>
-        isDisabledUserRow(row.original)
-          ? isMobile
-            ? DISABLED_ROW_MOBILE
-            : DISABLED_ROW_DESKTOP
-          : undefined
-      }
+      getRowClassName={(row, { isMobile }) => {
+        if (!isDisabledUserRow(row.original)) return undefined
+        return isMobile ? DISABLED_ROW_MOBILE : DISABLED_ROW_DESKTOP
+      }}
       bulkActions={
         <DataTableBulkActions
           table={table}

@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { type Table } from '@tanstack/react-table'
+import type { Table } from '@tanstack/react-table'
 import { Ban, Coins, Power, PowerOff, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -40,6 +40,7 @@ import type {
   QuotaAdjustMode,
   User,
 } from '../types'
+import { useUsers } from './users-provider'
 
 interface DataTableBulkActionsProps {
   table: Table<User>
@@ -61,6 +62,7 @@ export function DataTableBulkActions({
   onSuccess,
 }: DataTableBulkActionsProps) {
   const { t } = useTranslation()
+  const { requestVerification, verificationActive } = useUsers()
   const [enableOpen, setEnableOpen] = useState(false)
   const [disableOpen, setDisableOpen] = useState(false)
   const [suspendOpen, setSuspendOpen] = useState(false)
@@ -116,10 +118,27 @@ export function DataTableBulkActions({
 
     setLoadingAction(payload.action)
     try {
-      const result = await batchManageUsers({
-        ids: selectedIds,
-        ...payload,
-      })
+      let proofToken: string | undefined
+      if (payload.action !== 'add_quota') {
+        const proof = await requestVerification({
+          scope: 'admin.user.manage',
+          context: { user_ids: selectedIds, action: payload.action },
+          title: t('Batch Actions'),
+          description: t(
+            'Confirm your identity before changing the account {{username}}.',
+            { username: selectedIds.join(', ') }
+          ),
+        })
+        if (!proof) return
+        proofToken = proof.proof_token
+      }
+      const result = await batchManageUsers(
+        {
+          ids: selectedIds,
+          ...payload,
+        },
+        proofToken
+      )
       if (result.success) {
         showBatchResult(result.data)
         if ((result.data?.success_count ?? 0) > 0) {
@@ -221,7 +240,7 @@ export function DataTableBulkActions({
       </Button>
 
       <ConfirmDialog
-        open={enableOpen}
+        open={enableOpen && !verificationActive}
         onOpenChange={setEnableOpen}
         title={t('Enable selected users')}
         desc={t('Are you sure you want to enable {{count}} selected user(s)?', {
@@ -235,7 +254,7 @@ export function DataTableBulkActions({
       />
 
       <ConfirmDialog
-        open={disableOpen}
+        open={disableOpen && !verificationActive}
         onOpenChange={setDisableOpen}
         title={t('Disable selected users')}
         desc={t(
@@ -252,7 +271,7 @@ export function DataTableBulkActions({
       />
 
       <ConfirmDialog
-        open={suspendOpen}
+        open={suspendOpen && !verificationActive}
         onOpenChange={setSuspendOpen}
         title={t('Suspend selected users')}
         desc={t(
@@ -267,7 +286,7 @@ export function DataTableBulkActions({
       />
 
       <ConfirmDialog
-        open={deleteTokensOpen}
+        open={deleteTokensOpen && !verificationActive}
         onOpenChange={setDeleteTokensOpen}
         title={t("Delete selected users' tokens")}
         desc={t(
@@ -285,7 +304,7 @@ export function DataTableBulkActions({
       />
 
       <Dialog
-        open={quotaOpen}
+        open={quotaOpen && !verificationActive}
         onOpenChange={handleQuotaOpenChange}
         title={t('Batch adjust quota')}
         description={t('Apply a quota change to {{count}} selected user(s)', {

@@ -67,12 +67,17 @@ import { safeJsonParse } from '../utils/json-parser'
 import {
   buildModelSnapshots,
   getModeLabel,
-  getModeVariant,
   getPriceDetail,
   getPriceSummary,
   type ModelPricingSnapshot,
 } from './model-pricing-snapshots'
 import { formatPricingNumber } from './pricing-format'
+
+const getModeVariant = (mode?: string): 'warning' | 'info' | 'success' => {
+  if (mode === 'per-request') return 'warning'
+  if (mode === 'tiered_expr') return 'info'
+  return 'success'
+}
 
 export type ModelPricingCoverageMode = 'missing-pricing' | 'unused-pricing'
 
@@ -88,12 +93,13 @@ export type ModelPricingCoverageValues = {
   ExposeRatioEnabled: boolean
   BillingMode: string
   BillingExpr: string
+  PluginBillingExpr: string
 }
 
 type ModelPricingCoverageOperationsProps = {
   mode: ModelPricingCoverageMode
   values: ModelPricingCoverageValues
-  onCommit: (values: ModelPricingCoverageValues) => Promise<void>
+  onCommit: (values: ModelPricingCoverageValues) => Promise<boolean>
   isSaving: boolean
 }
 
@@ -246,12 +252,12 @@ function copySourcePricing(
     deleteModelPricingFromMaps(maps, [targetName])
 
     for (const field of numericPricingFields) {
-      if (Object.prototype.hasOwnProperty.call(maps[field], sourceName)) {
+      if (Object.hasOwn(maps[field], sourceName)) {
         maps[field][targetName] = maps[field][sourceName]
       }
     }
     for (const field of stringPricingFields) {
-      if (Object.prototype.hasOwnProperty.call(maps[field], sourceName)) {
+      if (Object.hasOwn(maps[field], sourceName)) {
         maps[field][targetName] = maps[field][sourceName]
       }
     }
@@ -300,6 +306,7 @@ function buildPricingRows(values: ModelPricingCoverageValues) {
     audioCompletionRatio: values.AudioCompletionRatio,
     billingMode: values.BillingMode,
     billingExpr: values.BillingExpr,
+    pluginBillingExpr: values.PluginBillingExpr,
   }).sort((a, b) => a.name.localeCompare(b.name))
 }
 
@@ -331,6 +338,7 @@ export function ModelPricingCoverageOperations({
   onCommit,
   isSaving,
 }: ModelPricingCoverageOperationsProps) {
+  'use no memo' // TanStack Table returns mutable row models.
   const { t } = useTranslation()
   const [selectedNames, setSelectedNames] = useState<string[]>([])
   const [sourceName, setSourceName] = useState('')
@@ -362,9 +370,7 @@ export function ModelPricingCoverageOperations({
         ? enabledModelsQuery.data.data
         : []
 
-    return Array.from(
-      new Set(enabledModels.map((name) => normalizeModelName(name)))
-    )
+    return [...new Set(enabledModels.map((name) => normalizeModelName(name)))]
       .filter(Boolean)
       .sort(sortByName)
   }, [enabledModelsQuery.data])
@@ -420,7 +426,7 @@ export function ModelPricingCoverageOperations({
 
   const updateSelection = useCallback((name: string, checked: boolean) => {
     setSelectedNames((current) => {
-      if (checked) return Array.from(new Set([...current, name]))
+      if (checked) return [...new Set([...current, name])]
       return current.filter((item) => item !== name)
     })
   }, [])
@@ -434,7 +440,7 @@ export function ModelPricingCoverageOperations({
 
   const openPricingDialog = useCallback(
     (names: string[]) => {
-      const nextTargetNames = Array.from(new Set(names.filter(Boolean)))
+      const nextTargetNames = [...new Set(names.filter(Boolean))]
       if (nextTargetNames.length === 0) {
         toast.error(t('Select at least one model'))
         return
@@ -453,7 +459,7 @@ export function ModelPricingCoverageOperations({
       action: 'apply' | 'delete',
       count: number
     ) => {
-      await onCommit(nextValues)
+      if (!(await onCommit(nextValues))) return
       setSelectedNames([])
       setMissingRowSelection({})
       toast.success(
@@ -573,6 +579,8 @@ export function ModelPricingCoverageOperations({
     [openPricingDialog, t]
   )
 
+  // This component opts out of React Compiler memoization for TanStack Table.
+  // oxlint-disable-next-line react/incompatible-library
   const missingTable = useReactTable({
     data: missingRows,
     columns: missingColumns,
@@ -598,6 +606,15 @@ export function ModelPricingCoverageOperations({
     },
   })
 
+  let channelStatus = t('{{count}} enabled channel models', {
+    count: channelModelNames.length,
+  })
+  if (enabledModelsQuery.isLoading) {
+    channelStatus = t('Loading current models...')
+  }
+  if (isChannelModelUnavailable) {
+    channelStatus = t('Unable to load enabled channel models.')
+  }
   const title =
     mode === 'missing-pricing'
       ? t('Channel models missing pricing')
@@ -625,15 +642,7 @@ export function ModelPricingCoverageOperations({
             />
           </div>
           <p className='text-muted-foreground mt-1 text-sm'>{description}</p>
-          <p className='text-muted-foreground mt-1 text-xs'>
-            {isChannelModelUnavailable
-              ? t('Unable to load enabled channel models.')
-              : enabledModelsQuery.isLoading
-                ? t('Loading current models...')
-                : t('{{count}} enabled channel models', {
-                    count: channelModelNames.length,
-                  })}
-          </p>
+          <p className='text-muted-foreground mt-1 text-xs'>{channelStatus}</p>
         </div>
         <Button
           type='button'
@@ -652,17 +661,19 @@ export function ModelPricingCoverageOperations({
 
       {mode === 'missing-pricing' ? (
         <>
-          {!hasChannelModelData ? (
+          {!hasChannelModelData && (
             <div className='text-muted-foreground rounded-md border border-dashed p-6 text-center text-sm'>
               {enabledModelsQuery.isLoading
                 ? t('Loading current models...')
                 : t('Unable to load enabled channel models.')}
             </div>
-          ) : missingRows.length === 0 ? (
+          )}
+          {hasChannelModelData && missingRows.length === 0 && (
             <div className='text-muted-foreground rounded-md border border-dashed p-6 text-center text-sm'>
               {t('No channel models are missing pricing.')}
             </div>
-          ) : (
+          )}
+          {hasChannelModelData && missingRows.length > 0 && (
             <div className='flex min-w-0 flex-col gap-3'>
               <DataTableToolbar
                 table={missingTable}
@@ -869,17 +880,19 @@ export function ModelPricingCoverageOperations({
             </Button>
           </div>
 
-          {!hasChannelModelData ? (
+          {!hasChannelModelData && (
             <div className='text-muted-foreground rounded-md border border-dashed p-6 text-center text-sm'>
               {enabledModelsQuery.isLoading
                 ? t('Loading current models...')
                 : t('Unable to load enabled channel models.')}
             </div>
-          ) : itemNames.length === 0 ? (
+          )}
+          {hasChannelModelData && itemNames.length === 0 && (
             <div className='text-muted-foreground rounded-md border border-dashed p-6 text-center text-sm'>
               {t('No unused model pricing entries.')}
             </div>
-          ) : (
+          )}
+          {hasChannelModelData && itemNames.length > 0 && (
             <div className='overflow-hidden rounded-md border'>
               <table className='w-full caption-bottom text-sm'>
                 <thead>

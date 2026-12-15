@@ -4,7 +4,6 @@ import (
 	"strconv"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 
 	"github.com/gin-gonic/gin"
@@ -28,17 +27,17 @@ func GetApiRequestLogs(c *gin.Context) {
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
 	userId, err := parseOptionalIntQuery(c, "user_id")
 	if err != nil {
-		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
 	channelId, err := parseOptionalIntQuery(c, "channel_id")
 	if err != nil {
-		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
 	statusCode, err := parseOptionalIntQuery(c, "status_code")
 	if err != nil {
-		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
 
@@ -68,7 +67,7 @@ func GetApiRequestLogs(c *gin.Context) {
 func GetApiRequestLog(c *gin.Context) {
 	logId, err := strconv.Atoi(c.Param("log_id"))
 	if err != nil || logId <= 0 {
-		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
 	log, err := model.GetApiRequestLogByLogID(logId)
@@ -82,7 +81,7 @@ func GetApiRequestLog(c *gin.Context) {
 func DeleteApiRequestLogs(c *gin.Context) {
 	targetTimestamp, err := strconv.ParseInt(c.Query("target_timestamp"), 10, 64)
 	if err != nil || targetTimestamp <= 0 {
-		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
 	count, err := model.DeleteApiRequestLogsBefore(targetTimestamp)
@@ -100,12 +99,12 @@ type UpdateUserApiRequestLogRequest struct {
 func UpdateUserApiRequestLog(c *gin.Context) {
 	userId, err := strconv.Atoi(c.Param("id"))
 	if err != nil || userId <= 0 {
-		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
 	var req UpdateUserApiRequestLogRequest
 	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
-		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
 	if _, err := model.GetUserById(userId, true); err != nil {
